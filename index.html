@@ -1357,6 +1357,11 @@ body.edit-mode .record-value .rec-edit.rec-auto {
 </div>
 </div>
 <div class="mm-field">
+<label for="mm-mvp">MVP матча *</label>
+<input id="mm-mvp" type="text" autocomplete="off" placeholder="Вручную впишите имя игрока" />
+<small style="display:block;color:#aaa;margin-top:6px">Укажите одного игрока из составов этого матча.</small>
+</div>
+<div class="mm-field">
 <label>События матча</label>
 <div class="mm-events" id="mm-events">
 <div class="mm-events-empty">Пока нет событий</div>
@@ -1585,7 +1590,8 @@ body:not(.mu-admin) #btn-open-match-modal,body:not(.mu-admin) #edit-mode-bar,bod
         teamB: d.teamB || '',
         rosterA: Array.isArray(d.rosterA) ? d.rosterA : [],
         rosterB: Array.isArray(d.rosterB) ? d.rosterB : [],
-        events: Array.isArray(d.events) ? d.events : []
+        events: Array.isArray(d.events) ? d.events : [],
+        mvp: d.mvp || ''
       });
     });
     renderMatches(items);
@@ -2018,7 +2024,7 @@ body:not(.mu-admin) #btn-open-match-modal,body:not(.mu-admin) #edit-mode-bar,bod
     p[field] = String(next);
     players[k] = p;
   }
-  function applyMatchDelta(rosterNames, events, sign, thenCb) {
+  function applyMatchDelta(rosterNames, events, sign, mvpName, thenCb) {
     // sign: +1 on save, -1 on delete
     var siteMap = sitePlayerKeys();
     statsDoc.get().then(function(doc){
@@ -2032,6 +2038,8 @@ body:not(.mu-admin) #btn-open-match-modal,body:not(.mu-admin) #edit-mode-bar,bod
         seen[nn] = true;
         bumpField(players, siteMap, nn, 'matches', sign);
       });
+
+      if (mvpName) bumpField(players, siteMap, mvpName, 'mvp', sign);
 
       (events || []).forEach(function(ev){
         var field = (typeLabels[ev.type] || {}).field;
@@ -2072,6 +2080,10 @@ body:not(.mu-admin) #btn-open-match-modal,body:not(.mu-admin) #edit-mode-bar,bod
     var rosterB = collectRoster('b');
     var events = mmEvents.slice().sort(function(a,b){ return a.min - b.min; });
     var allRoster = rosterA.concat(rosterB);
+    var mvpName = (document.getElementById('mm-mvp').value || '').trim();
+    if (!mvpName) { alert('Укажите MVP матча.'); document.getElementById('mm-mvp').focus(); return; }
+    var mvpNorm = normName(mvpName);
+    if (!allRoster.some(function(n){ return normName(n) === mvpNorm; })) { alert('MVP должен быть одним из игроков, указанных в составах матча.'); document.getElementById('mm-mvp').focus(); return; }
 
     var payload = {
       date: matchDate,
@@ -2082,13 +2094,14 @@ body:not(.mu-admin) #btn-open-match-modal,body:not(.mu-admin) #edit-mode-bar,bod
       rosterA: rosterA,
       rosterB: rosterB,
       events: events,
+      mvp: mvpName,
       data: mmPhotoData || '',
       name: teamA + ' ' + scoreA + ':' + scoreB + ' ' + teamB,
       added: Date.now()
     };
 
     matchesCol.add(payload).then(function(){
-      applyMatchDelta(allRoster, events, 1, function(){
+      applyMatchDelta(allRoster, events, 1, mvpName, function(){
         closeMatchModal();
         alert('Матч сохранён. Статистика обновлена.');
       });
@@ -2123,6 +2136,7 @@ body:not(.mu-admin) #btn-open-match-modal,body:not(.mu-admin) #edit-mode-bar,bod
     var score = (item.scoreA != null && item.scoreB != null) ? (item.scoreA + ' : ' + item.scoreB) : '—';
     html += '<div class="mv-score">'+score+'</div>';
     html += '<div class="mv-teams"><span></span><span></span></div>';
+    if (item.mvp) html += '<div class="mv-section-title">MVP матча</div><div class="mv-mvp"></div>';
     html += '<div class="mv-section-title">Составы</div><div class="mv-rosters">';
     html += '<div class="mv-roster-box"><h4></h4><ul>';
     (item.rosterA || []).forEach(function(n){ html += '<li></li>'; });
@@ -2134,6 +2148,7 @@ body:not(.mu-admin) #btn-open-match-modal,body:not(.mu-admin) #edit-mode-bar,bod
     html += '</ul></div></div>';
     html += '<div class="mv-section-title">События</div><div class="mv-events-list" id="mv-events-box"></div>';
     box.innerHTML = html;
+    var mvpEl = box.querySelector('.mv-mvp'); if (mvpEl) mvpEl.textContent = item.mvp;
     var teamSpans = box.querySelectorAll('.mv-teams span');
     if (teamSpans[0]) teamSpans[0].textContent = item.teamA || 'Команда 1';
     if (teamSpans[1]) teamSpans[1].textContent = item.teamB || 'Команда 2';
@@ -2196,7 +2211,7 @@ body:not(.mu-admin) #btn-open-match-modal,body:not(.mu-admin) #edit-mode-bar,bod
     var events = item.events || [];
     var id = item.id;
     matchesCol.doc(id).delete().then(function(){
-      applyMatchDelta(roster, events, -1, function(){
+      applyMatchDelta(roster, events, -1, item.mvp || '', function(){
         closeMatchView();
       });
     }).catch(function(err){
@@ -2266,7 +2281,7 @@ body:not(.mu-admin) #btn-open-match-modal,body:not(.mu-admin) #edit-mode-bar,bod
         var roster = (item.rosterA || []).concat(item.rosterB || []);
         var events = item.events || [];
         matchesCol.doc(item.id).delete().then(function(){
-          applyMatchDelta(roster, events, -1, function(){});
+          applyMatchDelta(roster, events, -1, item.mvp || '', function(){});
         }).catch(function(err){
           alert('Ошибка удаления: ' + err.message);
         });
@@ -2293,8 +2308,9 @@ body:not(.mu-admin) #btn-open-match-modal,body:not(.mu-admin) #edit-mode-bar,bod
   function setStatsOnCard(card, obj) {
     var statsUl = card.querySelector('.stats .stats-list') || card.querySelector('ul.stats-list');
     if (!statsUl || !obj) return;
-    var labels = ['Матчи', 'Голы', 'Ассисты', 'ЖК', 'КК'];
-    var fields = ['matches', 'goals', 'assists', 'yc', 'rc'];
+    var labels = ['Матчи', 'Голы', 'Ассисты', 'ЖК', 'КК', 'MVP матча'];
+    var fields = ['matches', 'goals', 'assists', 'yc', 'rc', 'mvp'];
+    while (statsUl.children.length < labels.length) { var extraLi = document.createElement('li'); statsUl.appendChild(extraLi); }
     statsUl.querySelectorAll('li').forEach(function(li, i) {
       var val = obj[fields[i]] != null ? obj[fields[i]] : '—';
       li.innerHTML = '';
@@ -2324,6 +2340,7 @@ body:not(.mu-admin) #btn-open-match-modal,body:not(.mu-admin) #edit-mode-bar,bod
     document.querySelectorAll('.player-card').forEach(function(card) {
       var statsUl = card.querySelector('.stats .stats-list') || card.querySelector('ul.stats-list');
       if (!statsUl) return;
+      if (statsUl.children.length < 6) { var extraLi = document.createElement('li'); statsUl.appendChild(extraLi); }
       statsUl.querySelectorAll('li').forEach(function(li, i) {
         var full = li.textContent.trim();
         var parts = full.split(':');
@@ -2337,7 +2354,7 @@ body:not(.mu-admin) #btn-open-match-modal,body:not(.mu-admin) #edit-mode-bar,bod
         var span = document.createElement('span');
         span.className = 'stat-editable';
         span.contentEditable = 'true';
-        span.dataset.field = ['matches','goals','assists','yc','rc'][i] || 'matches';
+        span.dataset.field = ['matches','goals','assists','yc','rc','mvp'][i] || 'matches';
         span.textContent = value;
         span.addEventListener('click', function(e) { e.stopPropagation(); });
         span.addEventListener('keydown', function(e) { e.stopPropagation(); });
