@@ -1151,6 +1151,15 @@ body.edit-mode .record-value .rec-edit.rec-auto {
   margin-bottom: 6px;
   letter-spacing: 0.5px;
 }
+
+/* Редактирование достижений */
+.achievement-edit-list { list-style:none; padding-left:0; margin:8px 0; }
+.achievement-edit-row { display:flex; align-items:center; gap:8px; margin:7px 0; }
+.achievement-edit-row .achievement-text { flex:1; min-width:0; padding:6px 8px; border:1px solid rgba(255,255,255,.25); border-radius:7px; outline:none; }
+body.edit-mode .achievement-edit-row .achievement-text { background:rgba(255,255,255,.08); }
+.achievement-remove, .achievement-add { border:1px solid rgba(255,255,255,.28); background:rgba(255,255,255,.08); color:inherit; border-radius:7px; padding:6px 10px; cursor:pointer; font:inherit; }
+.achievement-remove { color:#ff8c8c; font-weight:700; }
+.achievement-add { margin:5px 0 12px; }
 </style>
 </head>
 <body>
@@ -2374,16 +2383,113 @@ body:not(.mu-admin) #btn-open-match-modal,body:not(.mu-admin) #edit-mode-bar,bod
       });
       players[key] = obj;
     });
-    statsDoc.set({ players: players }, { merge: true }).then(function() {
+    return statsDoc.set({ players: players }, { merge: true }).then(function() {
       applyStatsMap(players);
       renderLeaderboards(players);
-      alert('Статистика сохранена. Её увидят все.');
-    }).catch(function(err) {
-      alert('Ошибка сохранения: ' + err.message);
     });
   }
 
   
+  // --- Player achievements: editable and saved in Supabase ---
+  var achievementsDoc = db.collection('data').doc('achievements');
+
+  function applyAchievements(data) {
+    if (!data || typeof data !== 'object') return;
+    document.querySelectorAll('.player-card').forEach(function(card) {
+      var key = getPlayerKey(card);
+      if (!Object.prototype.hasOwnProperty.call(data, key)) return;
+      var heading = Array.from(card.querySelectorAll('.player-details h3')).find(function(h) {
+        return h.textContent.trim().toLowerCase() === 'достижения';
+      });
+      if (!heading) return;
+      var list = heading.nextElementSibling;
+      if (!list || list.tagName !== 'UL') {
+        list = document.createElement('ul');
+        heading.insertAdjacentElement('afterend', list);
+      }
+      list.innerHTML = '';
+      (Array.isArray(data[key]) ? data[key] : []).forEach(function(value) {
+        var li = document.createElement('li');
+        var dot = document.createElement('span'); dot.className = 'dot'; li.appendChild(dot);
+        li.appendChild(document.createTextNode(String(value)));
+        list.appendChild(li);
+      });
+    });
+  }
+
+  achievementsDoc.onSnapshot(function(doc) {
+    if (doc.exists) applyAchievements(doc.data().players || {});
+  }, function(err) { console.error('achievements', err); });
+
+  function makeAchievementsEditable() {
+    document.querySelectorAll('.player-card').forEach(function(card) {
+      var heading = Array.from(card.querySelectorAll('.player-details h3')).find(function(h) {
+        return h.textContent.trim().toLowerCase() === 'достижения';
+      });
+      if (!heading) return;
+      var list = heading.nextElementSibling;
+      if (!list || list.tagName !== 'UL') {
+        list = document.createElement('ul');
+        heading.insertAdjacentElement('afterend', list);
+      }
+      list.classList.add('achievement-edit-list');
+      Array.from(list.children).forEach(function(li) {
+        if (li.classList.contains('achievement-edit-row')) return;
+        var text = li.textContent.replace(/^\s*/, '').trim();
+        li.innerHTML = '';
+        li.className = 'achievement-edit-row';
+        var dot = document.createElement('span'); dot.className = 'dot'; li.appendChild(dot);
+        var editable = document.createElement('span');
+        editable.className = 'achievement-text'; editable.contentEditable = 'true';
+        editable.textContent = text; editable.addEventListener('click', function(e){e.stopPropagation();});
+        editable.addEventListener('keydown', function(e){e.stopPropagation();});
+        li.appendChild(editable);
+        var remove = document.createElement('button'); remove.type = 'button';
+        remove.className = 'achievement-remove'; remove.textContent = '×';
+        remove.title = 'Удалить достижение';
+        remove.addEventListener('click', function(e){e.stopPropagation(); li.remove();});
+        li.appendChild(remove);
+      });
+      var add = document.createElement('button'); add.type = 'button';
+      add.className = 'achievement-add'; add.textContent = '+ Добавить достижение';
+      add.addEventListener('click', function(e) {
+        e.stopPropagation();
+        var li = document.createElement('li'); li.className = 'achievement-edit-row';
+        var dot = document.createElement('span'); dot.className = 'dot'; li.appendChild(dot);
+        var editable = document.createElement('span'); editable.className = 'achievement-text';
+        editable.contentEditable = 'true'; editable.textContent = '';
+        editable.addEventListener('click', function(ev){ev.stopPropagation();});
+        editable.addEventListener('keydown', function(ev){ev.stopPropagation();});
+        li.appendChild(editable);
+        var remove = document.createElement('button'); remove.type = 'button';
+        remove.className = 'achievement-remove'; remove.textContent = '×';
+        remove.addEventListener('click', function(ev){ev.stopPropagation(); li.remove();});
+        li.appendChild(remove); list.appendChild(li); editable.focus();
+      });
+      list.insertAdjacentElement('afterend', add);
+    });
+  }
+
+  function collectAndSaveAchievements() {
+    var players = {};
+    document.querySelectorAll('.player-card').forEach(function(card) {
+      var key = getPlayerKey(card); if (!key) return;
+      var heading = Array.from(card.querySelectorAll('.player-details h3')).find(function(h) {
+        return h.textContent.trim().toLowerCase() === 'достижения';
+      });
+      var list = heading && heading.nextElementSibling;
+      if (list && list.tagName === 'UL') {
+        players[key] = Array.from(list.querySelectorAll('.achievement-text'))
+          .map(function(el){return el.textContent.trim();}).filter(Boolean);
+      } else if (list && list.tagName === 'UL') {
+        players[key] = Array.from(list.children).map(function(li){return li.textContent.trim();}).filter(Boolean);
+      } else {
+        players[key] = [];
+      }
+    });
+    return achievementsDoc.set({players:players}, {merge:true});
+  }
+
   // --- Records ---
   
   // --- Leaders (auto from stats) ---
@@ -2529,6 +2635,7 @@ body:not(.mu-admin) #btn-open-match-modal,body:not(.mu-admin) #edit-mode-bar,bod
       document.body.classList.add('edit-mode');
       document.querySelectorAll('.player-card').forEach(function(c) { c.classList.add('expanded'); });
       makeStatsEditable();
+      makeAchievementsEditable();
       setRecordsEditable(false);
       btnEdit.style.display = 'none';
       if (btnSave) btnSave.style.display = '';
@@ -2537,12 +2644,20 @@ body:not(.mu-admin) #btn-open-match-modal,body:not(.mu-admin) #edit-mode-bar,bod
   if (btnSave) {
     btnSave.addEventListener('click', function() {
       if (!isAdmin) { alert('Войдите как администратор.'); return; }
-      collectAndSaveStats();
-      /* records auto */
-      setRecordsEditable(false);
-      document.body.classList.remove('edit-mode');
-      btnEdit.style.display = '';
-      btnSave.style.display = 'none';
+      Promise.all([collectAndSaveStats(), collectAndSaveAchievements()]).then(function() {
+        document.querySelectorAll('.achievement-add').forEach(function(el){el.remove();});
+        document.querySelectorAll('.achievement-text').forEach(function(el){el.removeAttribute('contenteditable');});
+        document.querySelectorAll('.achievement-remove').forEach(function(el){el.remove();});
+        document.querySelectorAll('.achievement-edit-row').forEach(function(li){li.classList.remove('achievement-edit-row');});
+        document.querySelectorAll('.achievement-edit-list').forEach(function(ul){ul.classList.remove('achievement-edit-list');});
+        alert('Статистика и достижения сохранены. Их увидят все.');
+        setRecordsEditable(false);
+        document.body.classList.remove('edit-mode');
+        btnEdit.style.display = '';
+        btnSave.style.display = 'none';
+      }).catch(function(err) {
+        alert('Не удалось сохранить статистику или достижения: ' + err.message);
+      });
     });
   }
 })();
