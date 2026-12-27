@@ -1160,6 +1160,14 @@ body.edit-mode .achievement-edit-row .achievement-text { background:rgba(255,255
 .achievement-remove, .achievement-add { border:1px solid rgba(255,255,255,.28); background:rgba(255,255,255,.08); color:inherit; border-radius:7px; padding:6px 10px; cursor:pointer; font:inherit; }
 .achievement-remove { color:#ff8c8c; font-weight:700; }
 .achievement-add { margin:5px 0 12px; }
+
+/* Сезонный архив */
+.season-bar{max-width:1180px;margin:22px auto 10px;padding:0 20px;display:flex;justify-content:center}
+.season-open{border:1px solid rgba(255,255,255,.22);background:linear-gradient(135deg,#9d1024,#d51d35);color:#fff;border-radius:13px;padding:13px 22px;font:700 15px inherit;cursor:pointer;box-shadow:0 8px 24px rgba(0,0,0,.2)}
+.season-overlay{display:none;position:fixed;inset:0;z-index:10050;background:rgba(0,0,0,.78);align-items:center;justify-content:center;padding:18px}
+.season-overlay.open{display:flex}.season-dialog{width:min(520px,100%);max-height:80vh;overflow:auto;background:#171719;color:#fff;border:1px solid rgba(255,255,255,.14);border-radius:18px;padding:20px;box-shadow:0 20px 70px rgba(0,0,0,.5)}
+.season-dialog h2{margin:0 0 14px;font-size:22px}.season-list{display:grid;gap:9px}.season-choice{width:100%;text-align:left;padding:13px 15px;border-radius:11px;border:1px solid rgba(255,255,255,.13);background:rgba(255,255,255,.06);color:#fff;font:600 15px inherit;cursor:pointer}.season-choice.active{border-color:#e52b43;background:rgba(213,29,53,.2)}.season-close{margin-top:14px;width:100%;padding:11px;border:0;border-radius:10px;background:#333;color:#fff;font:600 14px inherit;cursor:pointer}
+
 </style>
 </head>
 <body>
@@ -1172,6 +1180,8 @@ body.edit-mode .achievement-edit-row .achievement-text { background:rgba(255,255
 <p class="subtitle">Команда. Характер. Результат.</p>
 <div class="site-nav"><a class="nav-btn" href="#players-section">Игроки</a><a class="nav-btn" href="#leaders-section">Лучшие</a><a class="nav-btn" href="#records-section">Рекорды</a><a class="nav-btn" href="#matches-section">Матчи и статистика</a></div></header>
 <main>
+<div class="season-bar"><button class="season-open" id="season-open" type="button">Сезон: Зима 26-27 (межсезонье) ▾</button></div>
+<div class="season-overlay" id="season-overlay"><div class="season-dialog" role="dialog" aria-modal="true" aria-label="Выбор сезона"><h2>Выбор сезона</h2><div class="season-list" id="season-list"></div><button class="season-close" id="season-close" type="button">Закрыть</button></div></div>
 <div class="section-title" id="players-section">
 <span>Наша команда</span>
 <h2>Игроки академии</h2>
@@ -1460,6 +1470,22 @@ body:not(.mu-admin) #btn-open-match-modal,body:not(.mu-admin) #edit-mode-bar,bod
 </div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script>
 (function() {
+  // Сезоны формируются автоматически по календарю: декабрь, март, июнь, сентябрь.
+  function seasonForDate(d) {
+    var y=d.getFullYear(), m=d.getMonth()+1;
+    if(m===12 || m<=2){var sy=m===12?y:y-1;return {id:'winter_'+sy+'_'+(sy+1),name:'Зима '+String(sy).slice(-2)+'-'+String(sy+1).slice(-2)+' (межсезонье)',start:new Date(sy,11,1)};}
+    if(m<=5)return {id:'spring_'+y,name:'Весна '+y,start:new Date(y,2,1)};
+    if(m<=8)return {id:'summer_'+y,name:'Лето '+y,start:new Date(y,5,1)};
+    return {id:'autumn_'+y,name:'Осень '+y,start:new Date(y,8,1)};
+  }
+  function buildSeasonList(){var start=new Date(2026,11,1), now=new Date(), out=[]; for(var d=new Date(start);d<=now;d.setMonth(d.getMonth()+3)){var x=seasonForDate(d);if(!out.some(function(z){return z.id===x.id;}))out.push(x);} var cur=seasonForDate(now);if(!out.some(function(z){return z.id===cur.id;}))out.push(cur);return out;}
+  var AVAILABLE_SEASONS=buildSeasonList();
+  var storedSeason='';try{storedSeason=localStorage.getItem('mu_selected_season')||'';}catch(e){}
+  var CURRENT_SEASON=AVAILABLE_SEASONS.find(function(x){return x.id===storedSeason;})||seasonForDate(new Date());
+  var CURRENT_SEASON_ID=CURRENT_SEASON.id;
+  function setupSeasonPicker(){var open=document.getElementById('season-open'),overlay=document.getElementById('season-overlay'),list=document.getElementById('season-list'),close=document.getElementById('season-close');if(!open||!overlay||!list)return;open.textContent='Сезон: '+CURRENT_SEASON.name+' ▾';list.innerHTML='';AVAILABLE_SEASONS.forEach(function(season){var b=document.createElement('button');b.type='button';b.className='season-choice'+(season.id===CURRENT_SEASON_ID?' active':'');b.textContent=season.name;b.addEventListener('click',function(){try{localStorage.setItem('mu_selected_season',season.id);}catch(e){}window.location.reload();});list.appendChild(b);});open.addEventListener('click',function(){overlay.classList.add('open');});if(close)close.addEventListener('click',function(){overlay.classList.remove('open');});overlay.addEventListener('click',function(e){if(e.target===overlay)overlay.classList.remove('open');});}
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',setupSeasonPicker);else setupSeasonPicker();
+
   // Supabase connection. The publishable key is intended for browser use; RLS protects writes.
   var SUPABASE_URL = 'https://jnkzjgxaviodoobsxccf.supabase.co';
   var SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_6J-KcC-JWHQj13aoHpm33A_qYxKKTKx';
@@ -1517,11 +1543,11 @@ body:not(.mu-admin) #btn-open-match-modal,body:not(.mu-admin) #edit-mode-bar,bod
     if(name==='data') return {doc:function(key){return makeDataDoc(key);}};
     if(name!=='matches') throw new Error('Unknown table: '+name);
     return {
-      add:function(payload){ if(!isAdmin) return Promise.reject(new Error('Войдите как администратор.')); return supabase.from('matches').insert(toDbMatch(payload)).select('id').single().then(function(r){if(r.error)throw r.error;return {id:String(r.data.id)};}); },
+      add:function(payload){ if(!isAdmin) return Promise.reject(new Error('Войдите как администратор.')); payload=Object.assign({},payload,{season_id:CURRENT_SEASON_ID}); return supabase.from('matches').insert(toDbMatch(payload)).select('id').single().then(function(r){if(r.error)throw r.error;return {id:String(r.data.id)};}); },
       doc:function(id){return {delete:function(){if(!isAdmin)return Promise.reject(new Error('Войдите как администратор.')); var n=Number(id); if(!Number.isFinite(n))return Promise.reject(new Error('Некорректный ID матча')); return supabase.from('matches').delete().eq('id',n).then(function(r){if(r.error)throw r.error;});}};},
       orderBy:function(field,direction){return {onSnapshot:function(callback,onError){
         var active=true;
-        function load(){supabase.from('matches').select('*').order(field,{ascending:direction!=='desc'}).then(function(r){if(r.error)throw r.error; if(active) callback({forEach:function(fn){(r.data||[]).forEach(function(row){var mapped=fromDbMatch(row); fn({id:String(row.id),data:function(){return mapped;}});});}});}).catch(function(e){if(onError)onError(e);});}
+        function load(){supabase.from('matches').select('*').eq('season_id',CURRENT_SEASON_ID).order(field,{ascending:direction!=='desc'}).then(function(r){if(r.error)throw r.error; if(active) callback({forEach:function(fn){(r.data||[]).forEach(function(row){var mapped=fromDbMatch(row); fn({id:String(row.id),data:function(){return mapped;}});});}});}).catch(function(e){if(onError)onError(e);});}
         load(); var channel=supabase.channel('matches-live-'+Math.random().toString(36).slice(2)).on('postgres_changes',{event:'*',schema:'public',table:'matches'},load).subscribe();
         return {unsubscribe:function(){active=false;supabase.removeChannel(channel);}};
       }};}
@@ -2104,6 +2130,7 @@ body:not(.mu-admin) #btn-open-match-modal,body:not(.mu-admin) #edit-mode-bar,bod
       rosterB: rosterB,
       events: events,
       mvp: mvpName,
+      season_id: CURRENT_SEASON_ID,
       data: mmPhotoData || '',
       name: teamA + ' ' + scoreA + ':' + scoreB + ' ' + teamB,
       added: Date.now()
@@ -2303,7 +2330,7 @@ body:not(.mu-admin) #btn-open-match-modal,body:not(.mu-admin) #edit-mode-bar,bod
     });
   }
 
-  var statsDoc = db.collection('data').doc('playerStats');
+  var statsDoc = db.collection('data').doc('playerStats_' + CURRENT_SEASON_ID);
 
   function getPlayerKey(card) {
     var h2 = card.querySelector('h2');
@@ -2333,7 +2360,7 @@ body:not(.mu-admin) #btn-open-match-modal,body:not(.mu-admin) #edit-mode-bar,bod
   function applyStatsMap(map) {
     document.querySelectorAll('.player-card').forEach(function(card) {
       var key = getPlayerKey(card);
-      if (map && map[key]) setStatsOnCard(card, map[key]);
+      if (map && map[key]) setStatsOnCard(card, map[key]); else setStatsOnCard(card, {matches:'0',goals:'0',assists:'0',yc:'0',rc:'0',mvp:'0'});
     });
   }
 
@@ -2391,13 +2418,13 @@ body:not(.mu-admin) #btn-open-match-modal,body:not(.mu-admin) #edit-mode-bar,bod
 
   
   // --- Player achievements: editable and saved in Supabase ---
-  var achievementsDoc = db.collection('data').doc('achievements');
+  var achievementsDoc = db.collection('data').doc('achievements_' + CURRENT_SEASON_ID);
 
   function applyAchievements(data) {
     if (!data || typeof data !== 'object') return;
     document.querySelectorAll('.player-card').forEach(function(card) {
       var key = getPlayerKey(card);
-      if (!Object.prototype.hasOwnProperty.call(data, key)) return;
+      if (!Object.prototype.hasOwnProperty.call(data, key)) data[key] = [];
       var heading = Array.from(card.querySelectorAll('.player-details h3')).find(function(h) {
         return h.textContent.trim().toLowerCase() === 'достижения';
       });
@@ -2418,7 +2445,7 @@ body:not(.mu-admin) #btn-open-match-modal,body:not(.mu-admin) #edit-mode-bar,bod
   }
 
   achievementsDoc.onSnapshot(function(doc) {
-    if (doc.exists) applyAchievements(doc.data().players || {});
+    applyAchievements(doc.exists ? (doc.data().players || {}) : {});
   }, function(err) { console.error('achievements', err); });
 
   function makeAchievementsEditable() {
@@ -2584,7 +2611,7 @@ body:not(.mu-admin) #btn-open-match-modal,body:not(.mu-admin) #edit-mode-bar,bod
   }
 
 
-  var recordsDoc = db.collection('data').doc('records');
+  var recordsDoc = db.collection('data').doc('records_' + CURRENT_SEASON_ID);
 
   function applyRecords(data) {
     if (!data) return;
